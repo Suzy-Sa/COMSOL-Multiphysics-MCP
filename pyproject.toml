@@ -1,0 +1,51 @@
+[project]
+name = "comsol-multiphysics-mcp"
+version = "0.1.0"
+description = "Local MCP server for COMSOL workflows, validation, mph/GUI automation, and RAG-assisted multiphysics modeling."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+    { name = "COMSOL Multiphysics MCP contributors" },
+]
+keywords = ["comsol", "mcp", "simulation", "automation", "rag"]
+dependencies = [
+    "mcp>=1.0",
+    "mph>=1.3.0",
+    "pydantic>=2.0.0",
+    "pymupdf>=1.24.0",
+    "chromadb>=0.4.0",
+    "pywinauto>=0.6.8",
+    "pywin32>=306; platform_system == 'Windows'",
+    "pyperclip>=1.8",
+    "python-dotenv>=1.0",
+    "psutil>=5.9",
+    "Pillow>=10.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+]
+rag-ocr = [
+    "pix2text>=1.1.4",
+]
+rag-mineru = [
+    "mineru[core]",
+]
+
+[project.scripts]
+comsol-multiphysics-mcp = "comsol_agent_mcp.server:main"
+comsol-agent-mcp = "comsol_agent_mcp.server:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/comsol_agent_mcp"]

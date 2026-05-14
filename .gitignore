@@ -1,0 +1,55 @@
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+release_assets/
+
+.env
+env.local
+*.local
+
+*.log
+hs_err_pid*.log
+
+# Local COMSOL assets and generated outputs
+*.mph
+*.mph.lock
+pdf/
+knowledge_base/*
+!knowledge_base/README.md
+!knowledge_base/manifest.example.json
+screenshots/
+comsol_models/
+results/
+COMSOL_test_file/
+
+# Local model/package caches
+cache/
+conda-envs/
+conda-pkgs/
+hf-cache/
+pip-cache/
+sentence-transformers-cache/
+
+# Reference projects are kept locally for comparison only.
+reference/
+COMSOL_MCP_GUI/
+COMSOL_Multiphysics_MCP/
+
+# Manual probes are useful locally but should not be versioned.
+tests/manual/
+tmp/
+
+.DS_Store
+Thumbs.db

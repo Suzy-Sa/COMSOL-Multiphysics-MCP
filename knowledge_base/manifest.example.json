@@ -1,0 +1,19 @@
+{
+  "embedding_provider": "dashscope",
+  "embedding_model": "text-embedding-v4",
+  "embedding_dimension": 1024,
+  "chunk_schema_version": "pdf-rag-v4-hybrid-mineru",
+  "collection_name": "comsol_docs",
+  "ingest_source": "rag_embedding_package",
+  "source_material": "Locally licensed COMSOL module manuals and tutorials",
+  "example_build_stats": {
+    "pdf_count": 108,
+    "document_count": 108,
+    "chunk_count": 72139,
+    "table_count": 5074,
+    "formula_count": 21958,
+    "asset_count": 10611
+  },
+  "included_in_repository": false,
+  "reason": "The generated ChromaDB database is large and may contain copyrighted source text chunks from COMSOL documentation."
+}
