@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional, Sequence, Union
@@ -87,20 +90,24 @@ class MphSession:
             cls._instance.client = None
             cls._instance.models = {}
             cls._instance.current_model = None
+            cls._instance._lock = threading.RLock()
         return cls._instance
 
     def start(self, cores: Optional[int] = None, version: Optional[str] = None) -> dict:
         if mph is None:
             return {"success": False, "error": _missing_message()}
-        if self.client is not None:
-            return self.clear_models("Existing mph client kept alive and models cleared.")
+        with self._lock:
+            if self.client is not None:
+                return self.clear_models("Existing mph client kept alive and models cleared.")
         try:
-            self.client = mph.Client(cores=cores, version=version)
+            client = mph.Client(cores=cores, version=version)
+            with self._lock:
+                self.client = client
             return {
                 "success": True,
-                "version": getattr(self.client, "version", None),
-                "cores": getattr(self.client, "cores", None),
-                "standalone": getattr(self.client, "standalone", None),
+                "version": getattr(client, "version", None),
+                "cores": getattr(client, "cores", None),
+                "standalone": getattr(client, "standalone", None),
             }
         except Exception as exc:
             return {"success": False, "error": f"Failed to start mph client: {exc}"}
@@ -133,12 +140,16 @@ class MphSession:
         return self.clear_models("Session cleared; mph client kept alive for reuse.")
 
     def status(self) -> dict:
+        start = _start_manager.status()
         if self.client is None:
-            return {"connected": False, "available": is_available(), "message": "No active mph session."}
+            status = {"connected": False, "available": is_available(), "message": "No active mph session."}
+            if start.get("task_id"):
+                status["startup"] = start
+            return status
         models = []
         for name, model in self.models.items():
             models.append({"name": name, "is_current": name == self.current_model, "file": _model_file(model)})
-        return {
+        status = {
             "connected": True,
             "available": is_available(),
             "version": getattr(self.client, "version", None),
@@ -147,6 +158,9 @@ class MphSession:
             "models": models,
             "current_model": self.current_model,
         }
+        if start.get("task_id"):
+            status["startup"] = start
+        return status
 
     def add_model(self, model: Any, set_current: bool = True) -> str:
         name = _model_name(model)
@@ -165,8 +179,93 @@ class MphSession:
 session = MphSession()
 
 
+class StartTaskManager:
+    """Best-effort background startup state for slow COMSOL cold starts."""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._task: dict[str, Any] = {}
+
+    def start_async(self, cores: Optional[int] = None, version: Optional[str] = None) -> dict:
+        if mph is None:
+            return {"success": False, "error": _missing_message()}
+        with self._lock:
+            if session.client is not None:
+                return {"success": True, "ready": True, "status": "ready", "message": "mph client already active.", "mph_status": session.status()}
+            if self._task.get("status") == "starting":
+                return dict(self._task)
+            task_id = uuid.uuid4().hex
+            self._task = {
+                "success": True,
+                "task_id": task_id,
+                "status": "starting",
+                "ready": False,
+                "cancel_requested": False,
+                "cores": cores,
+                "version": version,
+                "started_at": time.time(),
+                "elapsed_sec": 0.0,
+                "result": None,
+                "error": None,
+            }
+        thread = threading.Thread(target=self._run_start, args=(task_id, cores, version), name="comsol-mph-start", daemon=True)
+        thread.start()
+        return self.status(task_id)
+
+    def _run_start(self, task_id: str, cores: Optional[int], version: Optional[str]) -> None:
+        result = session.start(cores=cores, version=version)
+        with self._lock:
+            if self._task.get("task_id") != task_id:
+                return
+            elapsed = time.time() - float(self._task.get("started_at", time.time()))
+            self._task["elapsed_sec"] = round(elapsed, 3)
+            self._task["result"] = result
+            self._task["ready"] = bool(result.get("success")) and session.client is not None
+            self._task["status"] = "ready" if self._task["ready"] else "failed"
+            self._task["error"] = result.get("error")
+
+    def status(self, task_id: Optional[str] = None) -> dict:
+        with self._lock:
+            if not self._task:
+                return {"success": True, "task_id": None, "status": "idle", "ready": session.client is not None}
+            task = dict(self._task)
+        if task_id and task.get("task_id") != task_id:
+            return {"success": False, "error": f"Startup task not found: {task_id}", "task_id": task_id}
+        task["elapsed_sec"] = round(time.time() - float(task.get("started_at", time.time())), 3)
+        task["ready"] = bool(task.get("ready")) or session.client is not None
+        if task["ready"] and task.get("status") == "starting":
+            task["status"] = "ready"
+        return task
+
+    def cancel(self, task_id: Optional[str] = None) -> dict:
+        with self._lock:
+            if not self._task:
+                return {"success": True, "status": "idle", "message": "No startup task to cancel."}
+            if task_id and self._task.get("task_id") != task_id:
+                return {"success": False, "error": f"Startup task not found: {task_id}", "task_id": task_id}
+            self._task["cancel_requested"] = True
+            if self._task.get("status") == "starting":
+                self._task["status"] = "cancel_requested"
+            return dict(self._task)
+
+
+_start_manager = StartTaskManager()
+
+
 def mph_start(cores: Optional[int] = None, version: Optional[str] = None) -> dict:
     return session.start(cores=cores, version=version)
+
+
+def mph_start_async(cores: Optional[int] = None, version: Optional[str] = None) -> dict:
+    return _start_manager.start_async(cores=cores, version=version)
+
+
+def mph_start_status(task_id: Optional[str] = None) -> dict:
+    return _start_manager.status(task_id=task_id)
+
+
+def mph_cancel_start(task_id: Optional[str] = None) -> dict:
+    return _start_manager.cancel(task_id=task_id)
 
 
 def mph_connect(port: int, host: str = "localhost") -> dict:
@@ -357,18 +456,80 @@ def results_evaluate(
     model = session.get_model(model_name)
     if model is None:
         return {"success": False, "error": f"Model not found: {model_name or 'current model'}"}
+    attempted: list[dict[str, str]] = []
+    direct = _evaluate_with_dataset_fallback(model, expression, unit, dataset)
+    if direct.get("success"):
+        return direct
+    attempted.extend(direct.get("attempted_datasets", []))
+    if not isinstance(expression, str):
+        partial = []
+        for item in expression:
+            item_result = _evaluate_with_dataset_fallback(model, item, unit, dataset)
+            partial.append(item_result)
+        successes = [item for item in partial if item.get("success")]
+        if successes:
+            return {
+                "success": True,
+                "partial_success": len(successes) < len(partial),
+                "expression": expression,
+                "unit": unit,
+                "dataset": successes[0].get("dataset"),
+                "value": {str(item.get("expression")): item.get("value") for item in partial},
+                "results": partial,
+                "failed_expressions": [item.get("expression") for item in partial if not item.get("success")],
+                "attempted_datasets": attempted,
+            }
+    first_error = attempted[0]["error"] if attempted else "unknown error"
+    return {"success": False, "error": f"Failed to evaluate expression: {first_error}", "attempted_datasets": attempted}
+
+
+def _evaluate_with_dataset_fallback(model: Any, expression: Union[str, Sequence[str]], unit: Optional[str], dataset: Optional[str]) -> dict:
+    attempted: list[dict[str, str]] = []
+    candidates = [dataset]
+    if dataset is None:
+        candidates.extend(_dataset_names(model))
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = str(candidate)
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            result = model.evaluate(expression, unit=unit, dataset=candidate)
+            payload = {
+                "success": True,
+                "expression": expression,
+                "unit": unit,
+                "dataset": candidate,
+                "value": _to_jsonable(result),
+                "shape": _to_jsonable(getattr(result, "shape", None)),
+            }
+            if candidate != dataset:
+                payload["fallback"] = "dataset"
+                payload["attempted_datasets"] = attempted
+            return payload
+        except Exception as exc:
+            attempted.append({"dataset": key, "error": str(exc)})
+    first_error = attempted[0]["error"] if attempted else "unknown error"
+    return {"success": False, "expression": expression, "error": f"Failed to evaluate expression: {first_error}", "attempted_datasets": attempted}
+
+
+def _dataset_names(model: Any) -> list[str]:
+    names: list[str] = []
     try:
-        result = model.evaluate(expression, unit=unit, dataset=dataset)
-        return {
-            "success": True,
-            "expression": expression,
-            "unit": unit,
-            "dataset": dataset,
-            "value": _to_jsonable(result),
-            "shape": _to_jsonable(getattr(result, "shape", None)),
-        }
-    except Exception as exc:
-        return {"success": False, "error": f"Failed to evaluate expression: {exc}"}
+        names.extend(str(name) for name in model.datasets())
+    except Exception:
+        pass
+    names.extend(_dataset_tags(model))
+    return names
+
+
+def _dataset_tags(model: Any) -> list[str]:
+    try:
+        tags = model.java.result().dataset().tags()
+        return [str(tag) for tag in tags]
+    except Exception:
+        return []
 
 
 def results_global_evaluate(

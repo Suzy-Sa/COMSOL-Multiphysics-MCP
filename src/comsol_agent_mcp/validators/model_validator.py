@@ -49,6 +49,22 @@ PHYSICS_REQUIREMENTS = {
         "result_expressions": ["mf.normB", "mf.normH", "mf.intWm", "2*mf.intWm/I0^2"],
         "rag_query": "magnetic fields coil current inductance magnetic energy",
     },
+    "darcy_flow": {
+        "physics_tags": ["dl", "DarcysLaw", "Darcy"],
+        "required_material_properties": ["kappa", "permeability", "dynamicviscosity", "porosity"],
+        "required_any_boundary": ["Pressure", "MassFlux"],
+        "warn_if_missing": [],
+        "result_expressions": ["dl.p", "dl.U"],
+        "rag_query": "Darcy Law permeability porous medium pressure boundary condition",
+    },
+    "electric_thermal": {
+        "physics_tags": ["ec", "ConductiveMedia", "ht", "HeatTransfer"],
+        "required_material_properties": ["electricconductivity", "thermalconductivity"],
+        "required_any_boundary": ["Ground", "ElectricPotential", "HeatSource"],
+        "warn_if_missing": ["HeatSource"],
+        "result_expressions": ["ec.V", "ec.Qrh", "T"],
+        "rag_query": "Joule heating Electric Currents Heat Transfer multiphysics coupling",
+    },
 }
 
 
@@ -168,6 +184,19 @@ def _validate_physics(model: dict, physics_type: str) -> dict:
         )
     if len(physics) > 1:
         recommendations.append({"code": "multiphysics_review", "message": "Multiple physics interfaces detected; verify couplings and study activation."})
+    if physics_type == "electric_thermal":
+        text = _model_text(model)
+        has_ec = any(term in text for term in ["ec", "conductivemedia", "electric currents"])
+        has_ht = any(term in text for term in ["ht", "heattransfer", "heat transfer"])
+        has_coupling = any(term in text for term in ["multiphysics", "electromagneticheating", "jouleheating", "heatsource"])
+        if has_ec and has_ht and not has_coupling:
+            issues.append(
+                {
+                    "code": "missing_electric_thermal_coupling",
+                    "message": "Electric Currents and Heat Transfer are present without a detected heat source or multiphysics coupling.",
+                    "recommended_tools": ["multiphysics_add_electromagnetic_heating", "heat_transfer_add_heat_source"],
+                }
+            )
     if req:
         recommendations.append({"code": "rag_check", "message": "Use RAG to verify physics-specific setup.", "query": req["rag_query"]})
     return {"issues": issues, "warnings": warnings, "recommendations": recommendations}
@@ -262,6 +291,17 @@ def _validate_boundaries(model: dict, physics_type: str) -> dict:
                 "expressions": ["mf.normB", "mf.intWm", "2*mf.intWm/I0^2"],
             }
         )
+    if physics_type == "electric_thermal":
+        has_proxy_flux = "heatfluxboundary" in boundary_text and "ec.qrh" in boundary_text
+        has_domain_source = "heatsource" in boundary_text
+        if has_proxy_flux and not has_domain_source:
+            issues.append(
+                {
+                    "code": "joule_heating_boundary_flux_proxy",
+                    "message": "Joule heating appears to be approximated as boundary heat flux; use a domain heat source or multiphysics coupling instead.",
+                    "recommended_tools": ["heat_transfer_add_heat_source", "multiphysics_add_electromagnetic_heating"],
+                }
+            )
     recommendations.append({"code": "confirm_entity_numbers", "message": "Boundary physics correctness depends on entity numbers; verify selections with geometry_get_entity_counts or GUI screenshot."})
     return {"issues": issues, "warnings": warnings, "recommendations": recommendations}
 
@@ -295,6 +335,17 @@ def _validate_materials(model: dict, physics_type: str) -> dict:
             for prop in ["density", "dynamicviscosity"]:
                 if prop not in model_text:
                     warnings.append({"code": f"{prop}_not_detected", "message": f"Fluid flow needs {prop} for Reynolds number and momentum equations."})
+        if physics_type == "darcy_flow":
+            missing_darcy = [prop for prop in ["kappa", "permeability", "porosity", "dynamicviscosity"] if prop not in model_text]
+            if missing_darcy:
+                issues.append(
+                    {
+                        "code": "darcy_porous_medium_properties_not_detected",
+                        "message": "Darcy porous medium properties were not detected; generic material properties may not be enough.",
+                        "missing": missing_darcy,
+                        "recommended_tool": "darcy_set_porous_medium_properties",
+                    }
+                )
         if physics_type == "solid_mechanics":
             for prop in ["youngsmodulus", "poissonsratio"]:
                 if prop not in model_text:
@@ -351,6 +402,10 @@ def _validate_results(model: dict, physics_type: str, evaluate: bool = False) ->
 
 def _infer_physics_type(model: dict) -> str:
     text = _model_text(model)
+    if any(term in text for term in ["darcyslaw", "darcy", "'dl'", '"dl"']):
+        return "darcy_flow"
+    if any(term in text for term in ["conductivemedia", "'ec'", '"ec"']) and any(term in text for term in ["heattransfer", "'ht'", '"ht"']):
+        return "electric_thermal"
     for physics_type, req in PHYSICS_REQUIREMENTS.items():
         if any(tag.lower() in text for tag in req["physics_tags"]):
             return physics_type

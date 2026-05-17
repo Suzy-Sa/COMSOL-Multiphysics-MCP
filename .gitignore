@@ -48,6 +48,7 @@ COMSOL_MCP_GUI/
 COMSOL_Multiphysics_MCP/
 
 # Manual probes are useful locally but should not be versioned.
+local_tests/
 tests/manual/
 tmp/
 
