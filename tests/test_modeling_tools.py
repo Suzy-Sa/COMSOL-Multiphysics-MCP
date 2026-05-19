@@ -1,6 +1,74 @@
 from comsol_agent_mcp.tools import boundary, geometry, materials, mesh, physics, plot, results, selection, study, templates
 
 
+class _FakeNode:
+    def __init__(self, tag, label=None):
+        self._tag = tag
+        self._label = label or tag
+
+    def tag(self):
+        return self._tag
+
+    def label(self, value=None):
+        if value is not None:
+            self._label = value
+        return self._label
+
+
+class _FakeCollection:
+    def __init__(self, items=None):
+        self.items = items or {}
+
+    def __call__(self, tag=None):
+        if tag is None:
+            return self
+        if tag not in self.items:
+            raise KeyError(tag)
+        return self.items[tag]
+
+    def tags(self):
+        return list(self.items)
+
+
+class _FakePhysicsCollection(_FakeCollection):
+    def __init__(self):
+        super().__init__({})
+        self.created = []
+
+    def create(self, tag, physics_type, geometry):
+        node = _FakeNode(tag, physics_type)
+        self.items[tag] = node
+        self.created.append((tag, physics_type, geometry))
+        return node
+
+
+class _FakeComponent(_FakeNode):
+    def __init__(self):
+        super().__init__("comp1", "Component 1")
+        self._geom = _FakeCollection({"geom1": _FakeNode("geom1", "Geometry 1")})
+        self._physics = _FakePhysicsCollection()
+
+    def geom(self, tag=None):
+        return self._geom(tag)
+
+    def physics(self, tag=None):
+        return self._physics(tag)
+
+
+class _FakeJava:
+    def __init__(self, comp):
+        self._component = _FakeCollection({"comp1": comp})
+
+    def component(self, tag=None):
+        return self._component(tag)
+
+
+class _FakeModel:
+    def __init__(self):
+        self.component = _FakeComponent()
+        self.java = _FakeJava(self.component)
+
+
 def test_geometry_tools_without_model_return_clear_error():
     result = geometry.geometry_create()
     assert result["success"] is False
@@ -23,7 +91,32 @@ def test_material_common_unknown_lists_available():
 def test_physics_catalog_contains_core_helpers():
     result = physics.physics_get_available()
     assert result["success"] is True
-    assert {"electrostatics", "heat_transfer", "laminar_flow", "solid_mechanics", "magnetic_fields"} <= set(result["physics"])
+    assert {"electrostatics", "heat_transfer", "laminar_flow", "solid_mechanics", "magnetic_fields", "darcy_law", "general_form_pde"} <= set(result["physics"])
+
+
+def test_physics_add_resolves_component_and_geometry_labels(monkeypatch):
+    fake = _FakeModel()
+    monkeypatch.setattr(physics, "current_model", lambda model_name=None: (fake, None))
+    result = physics.physics_add("General Form PDE", component_name="Component 1", geometry_name="Geometry 1")
+    assert result["success"] is True
+    assert result["physics"]["type"] == "GeneralFormPDE"
+    assert result["physics"]["geometry"] == "geom1"
+    assert fake.component._physics.created == [("g", "GeneralFormPDE", "geom1")]
+
+
+def test_new_physics_tools_without_model_return_clear_error():
+    darcy = physics.physics_add_darcy_law()
+    assert darcy["success"] is False
+    assert "Model not found" in darcy["error"]
+    props = physics.darcy_set_porous_medium_properties(permeability="1e-12[m^2]")
+    assert props["success"] is False
+    assert "Model not found" in props["error"]
+    heat = physics.heat_transfer_add_heat_source()
+    assert heat["success"] is False
+    assert "Model not found" in heat["error"]
+    multi = physics.multiphysics_list()
+    assert multi["success"] is False
+    assert "Model not found" in multi["error"]
 
 
 def test_boundary_presets_include_core_physics():

@@ -59,9 +59,36 @@ def list_tags(container: Any) -> list[str]:
         return []
 
 
+def node_label(node: Any, default: str = "") -> str:
+    """Return a COMSOL node label without raising."""
+    return str(safe_call(node, "label", default) or default)
+
+
+def resolve_collection_node(getter: Any, name: str) -> tuple[Any, Optional[str]]:
+    """Resolve a Java collection item by tag first, then by displayed label."""
+    try:
+        node = getter(name)
+        if node is not None:
+            return node, str(safe_call(node, "tag", name) or name)
+    except Exception:
+        pass
+    try:
+        collection = getter()
+    except Exception:
+        collection = None
+    for tag in list_tags(collection):
+        try:
+            node = getter(tag)
+        except Exception:
+            continue
+        if name in {tag, node_label(node, tag)}:
+            return node, tag
+    return None, None
+
+
 def ensure_component(model: Any, component_name: str = "comp1", create: bool = True) -> tuple[Any, Optional[str]]:
     try:
-        comp = model.java.component(component_name)
+        comp, _tag = resolve_collection_node(model.java.component, component_name)
         if comp is not None:
             return comp, None
     except Exception:
@@ -85,7 +112,7 @@ def ensure_geometry(
     if error:
         return None, error
     try:
-        geom = comp.geom(geometry_name)
+        geom, _tag = resolve_collection_node(comp.geom, geometry_name)
         if geom is not None:
             return geom, None
     except Exception:

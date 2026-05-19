@@ -71,6 +71,15 @@ PHYSICS_CATALOG = {
         "common_boundaries": ["Pressure", "MassFlux"],
         "result_expressions": ["dl.p", "dl.u", "dl.U"],
     },
+    "general_form_pde": {
+        "type": "GeneralFormPDE",
+        "tag": "g",
+        "label": "General Form PDE",
+        "module": "COMSOL_Multiphysics",
+        "domain_default": True,
+        "common_boundaries": ["DirichletBoundary", "FluxBoundary"],
+        "result_expressions": ["g.u", "u"],
+    },
 }
 
 
@@ -102,6 +111,7 @@ def physics_add(
     physics_type: str,
     tag: Optional[str] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     domains: Optional[Sequence[int]] = None,
     label: Optional[str] = None,
     model_name: Optional[str] = None,
@@ -116,7 +126,8 @@ def physics_add(
     try:
         existing = list_tags(comp.physics())
         physics_tag = tag or _default_tag_for_type(physics_type, existing)
-        physics = comp.physics().create(physics_tag, physics_type, "geom1")
+        geom_tag = _resolve_geometry_tag(comp, geometry_name)
+        physics = comp.physics().create(physics_tag, _type_for_name(physics_type), geom_tag)
         if label:
             physics.label(label)
         selection = set_selection(physics, domains) if domains else {"type": "all", "selection": []}
@@ -124,9 +135,10 @@ def physics_add(
             "success": True,
             "physics": {
                 "tag": physics_tag,
-                "type": physics_type,
+                "type": _type_for_name(physics_type),
                 "label": safe_call(physics, "label", label or physics_type),
                 "component": component_name,
+                "geometry": geom_tag,
                 "selection": selection,
             },
         }
@@ -136,18 +148,59 @@ def physics_add(
 
 def _default_tag_for_type(physics_type: str, existing: list[str]) -> str:
     for item in PHYSICS_CATALOG.values():
-        if physics_type in {item["type"], item["label"], item["tag"]}:
+        if _same_physics_name(physics_type, item):
             tag = item["tag"]
             return tag if tag not in existing else unique_tag(existing, tag)
     return unique_tag(existing, "phys")
 
 
-def _add_named_physics(name: str, domains: Optional[Sequence[int]], component_name: str, model_name: Optional[str]) -> dict:
+def _type_for_name(physics_type: str) -> str:
+    for key, item in PHYSICS_CATALOG.items():
+        if physics_type == key or _same_physics_name(physics_type, item):
+            return str(item["type"])
+    return physics_type
+
+
+def _same_physics_name(value: str, item: dict[str, Any]) -> bool:
+    normalized = _normalize_name(value)
+    aliases = {str(item["type"]), str(item["label"]), str(item["tag"])}
+    return normalized in {_normalize_name(alias) for alias in aliases}
+
+
+def _normalize_name(value: str) -> str:
+    return "".join(ch.lower() for ch in str(value) if ch.isalnum())
+
+
+def _resolve_geometry_tag(comp: Any, geometry_name: str) -> str:
+    try:
+        geom = comp.geom(geometry_name)
+        if geom is not None:
+            return str(safe_call(geom, "tag", geometry_name) or geometry_name)
+    except Exception:
+        pass
+    for tag in list_tags(comp.geom()):
+        try:
+            geom = comp.geom(tag)
+        except Exception:
+            continue
+        if geometry_name in {tag, str(safe_call(geom, "label", tag) or tag)}:
+            return tag
+    raise ValueError(f"Geometry '{geometry_name}' not found in component '{safe_call(comp, 'tag', 'component')}'.")
+
+
+def _add_named_physics(
+    name: str,
+    domains: Optional[Sequence[int]],
+    component_name: str,
+    model_name: Optional[str],
+    geometry_name: str = "geom1",
+) -> dict:
     item = PHYSICS_CATALOG[name]
     return physics_add(
         physics_type=item["type"],
         tag=item["tag"],
         component_name=component_name,
+        geometry_name=geometry_name,
         domains=domains,
         label=item["label"],
         model_name=model_name,
@@ -157,51 +210,77 @@ def _add_named_physics(name: str, domains: Optional[Sequence[int]], component_na
 def physics_add_electrostatics(
     domains: Optional[Sequence[int]] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     model_name: Optional[str] = None,
 ) -> dict:
     """Add Electrostatics physics."""
-    return _add_named_physics("electrostatics", domains, component_name, model_name)
+    return _add_named_physics("electrostatics", domains, component_name, model_name, geometry_name)
 
 
 def physics_add_heat_transfer(
     domains: Optional[Sequence[int]] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     model_name: Optional[str] = None,
 ) -> dict:
     """Add Heat Transfer in Solids physics."""
-    return _add_named_physics("heat_transfer", domains, component_name, model_name)
+    return _add_named_physics("heat_transfer", domains, component_name, model_name, geometry_name)
 
 
 def physics_add_laminar_flow(
     domains: Optional[Sequence[int]] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     model_name: Optional[str] = None,
 ) -> dict:
     """Add Laminar Flow physics."""
-    return _add_named_physics("laminar_flow", domains, component_name, model_name)
+    return _add_named_physics("laminar_flow", domains, component_name, model_name, geometry_name)
 
 
 def physics_add_solid_mechanics(
     domains: Optional[Sequence[int]] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     model_name: Optional[str] = None,
 ) -> dict:
     """Add Solid Mechanics physics."""
-    return _add_named_physics("solid_mechanics", domains, component_name, model_name)
+    return _add_named_physics("solid_mechanics", domains, component_name, model_name, geometry_name)
 
 
 def physics_add_magnetic_fields(
     domains: Optional[Sequence[int]] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     model_name: Optional[str] = None,
 ) -> dict:
     """Add Magnetic Fields physics through the ACDC InductionCurrents interface."""
-    return _add_named_physics("magnetic_fields", domains, component_name, model_name)
+    return _add_named_physics("magnetic_fields", domains, component_name, model_name, geometry_name)
+
+
+def physics_add_general_form_pde(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+    tag: str = "g",
+    model_name: Optional[str] = None,
+) -> dict:
+    """Add General Form PDE physics."""
+    item = PHYSICS_CATALOG["general_form_pde"]
+    return physics_add(
+        physics_type=item["type"],
+        tag=tag,
+        component_name=component_name,
+        geometry_name=geometry_name,
+        domains=domains,
+        label=item["label"],
+        model_name=model_name,
+    )
 
 
 def physics_add_darcy_law(
     domains: Optional[Sequence[int]] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     tag: str = "dl",
     model_name: Optional[str] = None,
 ) -> dict:
@@ -211,6 +290,7 @@ def physics_add_darcy_law(
         physics_type=item["type"],
         tag=tag,
         component_name=component_name,
+        geometry_name=geometry_name,
         domains=domains,
         label=item["label"],
         model_name=model_name,

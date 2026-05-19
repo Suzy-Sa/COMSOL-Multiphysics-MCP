@@ -496,47 +496,91 @@ def physics_add(
     physics_type: str,
     tag: Optional[str] = None,
     component_name: str = "comp1",
+    geometry_name: str = "geom1",
     domains: Optional[Sequence[int]] = None,
     label: Optional[str] = None,
 ) -> dict:
     """Add a physics interface."""
-    return physics_tools.physics_add(physics_type=physics_type, tag=tag, component_name=component_name, domains=domains, label=label)
+    return physics_tools.physics_add(
+        physics_type=physics_type,
+        tag=tag,
+        component_name=component_name,
+        geometry_name=geometry_name,
+        domains=domains,
+        label=label,
+    )
 
 
 @mcp_tool()
-def physics_add_electrostatics(domains: Optional[Sequence[int]] = None, component_name: str = "comp1") -> dict:
+def physics_add_electrostatics(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+) -> dict:
     """Add Electrostatics physics."""
-    return physics_tools.physics_add_electrostatics(domains=domains, component_name=component_name)
+    return physics_tools.physics_add_electrostatics(domains=domains, component_name=component_name, geometry_name=geometry_name)
 
 
 @mcp_tool()
-def physics_add_heat_transfer(domains: Optional[Sequence[int]] = None, component_name: str = "comp1") -> dict:
+def physics_add_heat_transfer(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+) -> dict:
     """Add Heat Transfer physics."""
-    return physics_tools.physics_add_heat_transfer(domains=domains, component_name=component_name)
+    return physics_tools.physics_add_heat_transfer(domains=domains, component_name=component_name, geometry_name=geometry_name)
 
 
 @mcp_tool()
-def physics_add_laminar_flow(domains: Optional[Sequence[int]] = None, component_name: str = "comp1") -> dict:
+def physics_add_laminar_flow(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+) -> dict:
     """Add Laminar Flow physics."""
-    return physics_tools.physics_add_laminar_flow(domains=domains, component_name=component_name)
+    return physics_tools.physics_add_laminar_flow(domains=domains, component_name=component_name, geometry_name=geometry_name)
 
 
 @mcp_tool()
-def physics_add_solid_mechanics(domains: Optional[Sequence[int]] = None, component_name: str = "comp1") -> dict:
+def physics_add_solid_mechanics(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+) -> dict:
     """Add Solid Mechanics physics."""
-    return physics_tools.physics_add_solid_mechanics(domains=domains, component_name=component_name)
+    return physics_tools.physics_add_solid_mechanics(domains=domains, component_name=component_name, geometry_name=geometry_name)
 
 
 @mcp_tool()
-def physics_add_magnetic_fields(domains: Optional[Sequence[int]] = None, component_name: str = "comp1") -> dict:
+def physics_add_magnetic_fields(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+) -> dict:
     """Add Magnetic Fields physics using the ACDC InductionCurrents interface."""
-    return physics_tools.physics_add_magnetic_fields(domains=domains, component_name=component_name)
+    return physics_tools.physics_add_magnetic_fields(domains=domains, component_name=component_name, geometry_name=geometry_name)
 
 
 @mcp_tool()
-def physics_add_darcy_law(domains: Optional[Sequence[int]] = None, component_name: str = "comp1", tag: str = "dl") -> dict:
+def physics_add_general_form_pde(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+    tag: str = "g",
+) -> dict:
+    """Add General Form PDE physics."""
+    return physics_tools.physics_add_general_form_pde(domains=domains, component_name=component_name, geometry_name=geometry_name, tag=tag)
+
+
+@mcp_tool()
+def physics_add_darcy_law(
+    domains: Optional[Sequence[int]] = None,
+    component_name: str = "comp1",
+    geometry_name: str = "geom1",
+    tag: str = "dl",
+) -> dict:
     """Add Darcy's Law physics."""
-    return physics_tools.physics_add_darcy_law(domains=domains, component_name=component_name, tag=tag)
+    return physics_tools.physics_add_darcy_law(domains=domains, component_name=component_name, geometry_name=geometry_name, tag=tag)
 
 
 @mcp_tool()
