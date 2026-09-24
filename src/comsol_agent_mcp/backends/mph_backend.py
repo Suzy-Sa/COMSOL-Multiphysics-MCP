@@ -100,7 +100,14 @@ class MphSession:
             if self.client is not None:
                 return self.clear_models("Existing mph client kept alive and models cleared.")
         try:
-            client = mph.Client(cores=cores, version=version)
+            # mph.Client(...) alone forces "stand-alone" mode, which loads
+            # COMSOL's native JNI client in-process; per mph's own docs this
+            # only works out of the box on Windows, not macOS/Linux (it
+            # throws UnsatisfiedLinkError there). mph.start(...) defaults to
+            # "client-server" mode on macOS/Linux instead: it spawns a
+            # separate comsolmphserver process and connects to it over a
+            # socket, which is the supported path on this platform.
+            client = mph.start(cores=cores, version=version)
             with self._lock:
                 self.client = client
             return {
